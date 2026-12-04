@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
 class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
-  # You should configure your model like this:
-  # devise :omniauthable, omniauth_providers: [:twitter]
-
-  # You should also create an action method in this controller like this:
   def github
     @user = User.from_omniauth(request.env["omniauth.auth"])
 
@@ -28,15 +24,7 @@ class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
       redirect_to new_user_registration_url, alert: @user.errors.full_messages.join("\n")
     end
   end
-  # More info at:
-  # https://github.com/heartcombo/devise#omniauth
 
-  # GET|POST /resource/auth/twitter
-  # def passthru
-  #   super
-  # end
-
-  # GET|POST /users/auth/twitter/callback
   def failure
     redirect_to root_path
   end
@@ -44,17 +32,15 @@ class Users::OmniauthCallbacksController < Devise::OmniauthCallbacksController
   protected
 
   def after_sign_in_path_for(resource)
-    if session[:user_update_params].present?
+    pending = session[:pending_profile_update]
+    if pending.is_a?(Hash) && pending["user_id"] == resource.id
       session[:reauthenticated_at] = Time.current.iso8601
+      session[:reauthenticated_user_id] = resource.id
 
       edit_user_registration_path
     else
+      session.delete(:pending_profile_update)
       authenticated_root_path
     end
   end
-
-  # The path used when OmniAuth fails
-  # def after_omniauth_failure_path_for(scope)
-  #   super(scope)
-  # end
 end

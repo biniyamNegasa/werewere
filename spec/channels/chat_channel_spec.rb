@@ -54,12 +54,16 @@ RSpec.describe ChatChannel, type: :channel do
       }.not_to change(Message, :count)
     end
 
-    it "refuses to deliver into a blocked conversation (either direction)" do
+    it "refuses to deliver into a blocked conversation (either direction) and notifies sender" do
       create(:contact, user: user_b, contact: user_a, status: :blocked)
 
       expect {
         perform :speak, "message" => "hello?"
       }.not_to change(Message, :count)
+
+      error_frame = transmissions.find { |t| t["type"] == "message_error" }
+      expect(error_frame).to be_present
+      expect(error_frame["reason"]).to eq("blocked")
     end
 
     it "bumps the chat's updated_at so the chat list reorders" do
@@ -68,6 +72,20 @@ RSpec.describe ChatChannel, type: :channel do
       perform :speak, "message" => "bump"
 
       expect(chat.reload.updated_at).to be > 1.minute.ago
+    end
+  end
+
+  describe "#typing" do
+    before { subscribe(id: chat.id) }
+
+    it "broadcasts typing status to the chat" do
+      expect {
+        perform :typing
+      }.to have_broadcasted_to("chat_channel_#{chat.id}").with(
+        "type" => "typing",
+        "user_id" => user_a.id,
+        "username" => user_a.username
+      )
     end
   end
 end

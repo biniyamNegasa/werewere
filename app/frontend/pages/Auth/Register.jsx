@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Head, useForm, Link } from "@inertiajs/react";
+import { Head, useForm, usePage, Link } from "@inertiajs/react";
 import axios from "axios";
 import { z } from "zod";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   MessageCircle,
   ArrowLeft,
@@ -32,22 +33,25 @@ import {
 import { GitHub } from "@/components/icons/GitHub";
 import { Google } from "@/components/icons/Google";
 import FormAuthenticityField from "@/components/FormAuthenticityField";
+import ThemeToggle from "@/components/ThemeToggle";
+
+const USERNAME_PATTERN = /^[a-zA-Z0-9_]+$/;
 
 const registrationSchema = z
   .object({
     username: z
-      .string({ required_error: "Username is required." })
-      .min(3, { error: "Username must be at least 3 characters long." })
-      .max(20, { error: "Username must be no more than 20 characters long." })
-      .regex(/^[a-zA-Z0-9_]+$/, {
-        error: "Username can only contain letters, numbers, and underscores.",
+      .string({ required_error: "Enter a username." })
+      .min(3, { error: "Use at least 3 characters for your username." })
+      .max(20, { error: "Use 20 characters or fewer for your username." })
+      .regex(USERNAME_PATTERN, {
+        error: "Use only letters, numbers, and underscores.",
       }),
-    email: z.email({ error: "Please enter a valid email address." }),
+    email: z.email({ error: "Enter a valid email address." }),
     password: z
-      .string({ required_error: "Password is required." })
-      .min(8, { error: "Password must be at least 8 characters long." }),
+      .string({ required_error: "Enter a password." })
+      .min(8, { error: "Choose a password with at least 8 characters." }),
     password_confirmation: z.string({
-      required_error: "Please confirm your password.",
+      required_error: "Confirm your password.",
     }),
   })
   .refine((data) => data.password === data.password_confirmation, {
@@ -56,6 +60,7 @@ const registrationSchema = z
   });
 
 export default function Register() {
+  const { flash } = usePage().props;
   const {
     data,
     setData,
@@ -74,52 +79,52 @@ export default function Register() {
 
   const [formErrors, setFormErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
-  const [usernameStatus, setUsernameStatus] = useState({
-    loading: false,
-    message: "",
-    isAvailable: false,
-  });
+  // Explicit discriminated union:
+  // { status: "idle" } | { status: "checking" } | { status: "available" } | { status: "taken" } | { status: "error", message: string }
+  const [usernameCheck, setUsernameCheck] = useState({ status: "idle" });
 
   useEffect(() => {
     const username = data.user.username.trim();
-    if (username.length < 3) {
-      setUsernameStatus({ loading: false, message: "", isAvailable: false });
+    if (
+      username.length < 3 ||
+      username.length > 20 ||
+      !USERNAME_PATTERN.test(username)
+    ) {
+      setUsernameCheck({ status: "idle" });
       return;
     }
 
-    setUsernameStatus({ ...usernameStatus, loading: true });
+    const controller = new AbortController();
+    setUsernameCheck({ status: "checking" });
+
     const timer = setTimeout(() => {
       axios
         .get(validate_username_users_path({ username }), {
           headers: { "X-Inertia": false },
+          signal: controller.signal,
         })
         .then((response) => {
           if (response.data.is_taken) {
-            setUsernameStatus({
-              loading: false,
-              message: "Username is already taken.",
-              isAvailable: false,
-            });
+            setUsernameCheck({ status: "taken" });
           } else {
-            setUsernameStatus({
-              loading: false,
-              message: "Username is available!",
-              isAvailable: true,
-            });
-            clearErrors("user.username");
+            setUsernameCheck({ status: "available" });
+            clearErrors("username", "user.username");
           }
         })
-        .catch(() => {
-          setUsernameStatus({
-            loading: false,
-            message: "Could not validate username.",
-            isAvailable: false,
+        .catch((error) => {
+          if (axios.isCancel(error)) return;
+          setUsernameCheck({
+            status: "error",
+            message: "Unable to check availability. You can still submit.",
           });
         });
-    }, 500);
+    }, 450);
 
-    return () => clearTimeout(timer);
-  }, [data.user.username]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [data.user.username, clearErrors]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -131,95 +136,154 @@ export default function Register() {
     if (!validationResult.success) {
       const flattenedErrors = z.flattenError(validationResult.error);
       setFormErrors(flattenedErrors.fieldErrors);
+      const firstInvalidField = Object.keys(flattenedErrors.fieldErrors)[0];
+      if (firstInvalidField) {
+        document.getElementById(firstInvalidField)?.focus();
+      }
       return;
     }
 
-    post(user_registration_path(), {
-      onError: (backendErrors) => {
-        console.error("Registration errors from server:", backendErrors);
-      },
-    });
+    post(user_registration_path());
   };
 
   const getError = (fieldName) => {
-    return formErrors[fieldName]?.[0] || serverErrors[`user.${fieldName}`];
+    return (
+      formErrors[fieldName]?.[0] ||
+      serverErrors[fieldName] ||
+      serverErrors[`user.${fieldName}`]
+    );
   };
+
+  const usernameError = getError("username");
+  const emailError = getError("email");
+  const passwordError = getError("password");
+  const confirmationError = getError("password_confirmation");
 
   return (
     <>
-      <Head title="Sign Up - WereWere" />
-      <div className="min-h-screen bg-gradient-to-br from-background to-orange-50 dark:to-orange-950/20 flex items-center justify-center p-4">
+      <Head title="Sign up — WereWere" />
+      <main className="min-h-dvh bg-gradient-to-br from-background to-brand-subtle/60 flex items-center justify-center p-4">
         <div className="w-full max-w-md">
           {/* Header */}
-          <div className="text-center mb-8">
-            <Link
-              href={root_path()}
-              className="inline-flex items-center text-muted-foreground hover:text-foreground mb-6"
-            >
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Home
-            </Link>
-            <div className="flex items-center justify-center space-x-2 mb-4">
-              <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-orange-600 rounded-lg flex items-center justify-center">
-                <MessageCircle className="w-6 h-6 text-white" />
+          <div className="mb-8">
+            <div className="flex items-center justify-between mb-6">
+              <Link
+                href={root_path()}
+                className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground transition-colors rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowLeft className="w-4 h-4 me-2" aria-hidden="true" />
+                Back to home
+              </Link>
+              <ThemeToggle className="hover:bg-brand-subtle" />
+            </div>
+            <div className="flex items-center justify-center gap-2.5 mb-2">
+              <div className="w-10 h-10 bg-brand rounded-lg flex items-center justify-center">
+                <MessageCircle
+                  className="w-6 h-6 text-brand-foreground"
+                  aria-hidden="true"
+                />
               </div>
-              <h1 className="text-3xl font-bold text-foreground">WereWere</h1>
+              <h1 className="text-3xl font-bold tracking-tight text-foreground">
+                WereWere
+              </h1>
             </div>
           </div>
 
-          <Card className="border-orange-100 dark:border-orange-900/20">
+          <Card className="border-brand-border/80">
             <CardHeader className="text-center">
               <CardTitle className="text-2xl">Join WereWere</CardTitle>
               <CardDescription>
-                Create your account to start connecting instantly
+                Create your account to start messaging instantly
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {/* Use `noValidate` to prevent default browser validation, relying solely on Zod. */}
+              {flash?.alert && (
+                <Alert variant="destructive" role="alert" className="mb-4">
+                  <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                  <AlertDescription>{flash.alert}</AlertDescription>
+                </Alert>
+              )}
+
               <form onSubmit={handleSubmit} className="space-y-4" noValidate>
                 {/* Username with real-time validation */}
                 <div className="space-y-2">
                   <Label htmlFor="username">Username</Label>
                   <Input
                     id="username"
+                    name="user[username]"
                     type="text"
-                    placeholder="your_username"
+                    autoComplete="username"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    enterKeyHint="next"
+                    placeholder="alex_dev"
                     value={data.user.username}
                     onChange={(e) => setData("user.username", e.target.value)}
-                    className={`focus:ring-orange-500 ${
-                      getError("username")
-                        ? "border-red-500 focus:border-red-500"
-                        : usernameStatus.isAvailable
-                          ? "border-green-500 focus:border-green-500"
-                          : "focus:border-orange-500"
-                    }`}
+                    aria-invalid={Boolean(usernameError)}
+                    aria-describedby={
+                      usernameError
+                        ? "username-error"
+                        : "username-hint username-status"
+                    }
+                    className={
+                      usernameCheck.status === "available" && !usernameError
+                        ? "border-emerald-600 focus-visible:border-emerald-600"
+                        : ""
+                    }
                     required
                   />
-                  {usernameStatus.loading && (
-                    <p className="text-sm text-muted-foreground mt-1">
-                      Checking...
-                    </p>
-                  )}
-                  {usernameStatus.message && !usernameStatus.loading && (
+                  <p
+                    id="username-hint"
+                    className="text-xs text-muted-foreground"
+                  >
+                    3–20 characters: letters, numbers, and underscores.
+                  </p>
+                  <div id="username-status" role="status" aria-live="polite">
+                    {usernameCheck.status === "checking" && (
+                      <p className="text-sm text-muted-foreground">
+                        Checking availability…
+                      </p>
+                    )}
+                    {!usernameError && usernameCheck.status === "available" && (
+                      <p className="text-sm flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle
+                          className="w-4 h-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                        Username is available.
+                      </p>
+                    )}
+                    {!usernameError && usernameCheck.status === "taken" && (
+                      <p className="text-sm flex items-center gap-1.5 text-destructive">
+                        <AlertCircle
+                          className="w-4 h-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                        That username is already taken.
+                      </p>
+                    )}
+                    {!usernameError && usernameCheck.status === "error" && (
+                      <p className="text-sm flex items-center gap-1.5 text-destructive">
+                        <AlertCircle
+                          className="w-4 h-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                        {usernameCheck.message}
+                      </p>
+                    )}
+                  </div>
+                  {usernameError && (
                     <p
-                      className={`text-sm flex items-center mt-1 ${
-                        usernameStatus.isAvailable
-                          ? "text-green-600"
-                          : "text-red-500"
-                      }`}
+                      id="username-error"
+                      role="alert"
+                      className="text-destructive text-sm flex items-center gap-1.5"
                     >
-                      {usernameStatus.isAvailable ? (
-                        <CheckCircle className="w-4 h-4 mr-1" />
-                      ) : (
-                        <AlertCircle className="w-4 h-4 mr-1" />
-                      )}
-                      {usernameStatus.message}
-                    </p>
-                  )}
-                  {getError("username") && (
-                    <p className="text-red-500 text-sm flex items-center mt-1">
-                      <AlertCircle className="w-4 h-4 mr-1" />
-                      {getError("username")}
+                      <AlertCircle
+                        className="w-4 h-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      {usernameError}
                     </p>
                   )}
                 </div>
@@ -229,21 +293,29 @@ export default function Register() {
                   <Label htmlFor="email">Email</Label>
                   <Input
                     id="email"
+                    name="user[email]"
                     type="email"
-                    placeholder="your@email.com"
+                    autoComplete="email"
+                    spellCheck={false}
+                    enterKeyHint="next"
+                    placeholder="name@example.com"
                     value={data.user.email}
                     onChange={(e) => setData("user.email", e.target.value)}
-                    className={`focus:ring-orange-500 focus:border-orange-500 ${
-                      getError("email")
-                        ? "border-red-500 focus:border-red-500"
-                        : ""
-                    }`}
+                    aria-invalid={Boolean(emailError)}
+                    aria-describedby={emailError ? "email-error" : undefined}
                     required
                   />
-                  {getError("email") && (
-                    <p className="text-red-500 text-sm flex items-center mt-1">
-                      <AlertCircle className="w-4 h-4 mr-1" />
-                      {getError("email")}
+                  {emailError && (
+                    <p
+                      id="email-error"
+                      role="alert"
+                      className="text-destructive text-sm flex items-center gap-1.5"
+                    >
+                      <AlertCircle
+                        className="w-4 h-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      {emailError}
                     </p>
                   )}
                 </div>
@@ -254,32 +326,52 @@ export default function Register() {
                   <div className="relative">
                     <Input
                       id="password"
+                      name="user[password]"
                       type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      enterKeyHint="next"
                       value={data.user.password}
                       onChange={(e) => setData("user.password", e.target.value)}
-                      className={`focus:ring-orange-500 focus:border-orange-500 ${
-                        getError("password")
-                          ? "border-red-500 focus:border-red-500"
-                          : ""
-                      }`}
+                      aria-invalid={Boolean(passwordError)}
+                      aria-describedby={
+                        passwordError ? "password-error" : "password-hint"
+                      }
+                      className="pe-10"
                       required
                     />
                     <button
                       type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-muted-foreground"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={
+                        showPassword ? "Hide password" : "Show password"
+                      }
+                      aria-pressed={showPassword}
+                      className="absolute inset-y-0 end-0 px-3 flex items-center text-muted-foreground hover:text-foreground rounded-e-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {showPassword ? (
-                        <EyeOff className="w-5 h-5" />
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
                       ) : (
-                        <Eye className="w-5 h-5" />
+                        <Eye className="w-4 h-4" aria-hidden="true" />
                       )}
                     </button>
                   </div>
-                  {getError("password") && (
-                    <p className="text-red-500 text-sm flex items-center mt-1">
-                      <AlertCircle className="w-4 h-4 mr-1" />
-                      {getError("password")}
+                  <p
+                    id="password-hint"
+                    className="text-xs text-muted-foreground"
+                  >
+                    Use at least 8 characters.
+                  </p>
+                  {passwordError && (
+                    <p
+                      id="password-error"
+                      role="alert"
+                      className="text-destructive text-sm flex items-center gap-1.5"
+                    >
+                      <AlertCircle
+                        className="w-4 h-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      {passwordError}
                     </p>
                   )}
                 </div>
@@ -287,63 +379,75 @@ export default function Register() {
                 {/* Password Confirmation */}
                 <div className="space-y-2">
                   <Label htmlFor="password_confirmation">
-                    Confirm Password
+                    Confirm password
                   </Label>
                   <Input
                     id="password_confirmation"
+                    name="user[password_confirmation]"
                     type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    enterKeyHint="done"
                     value={data.user.password_confirmation}
                     onChange={(e) =>
                       setData("user.password_confirmation", e.target.value)
                     }
-                    className={`focus:ring-orange-500 focus:border-orange-500 ${
-                      getError("password_confirmation")
-                        ? "border-red-500 focus:border-red-500"
-                        : ""
-                    }`}
+                    aria-invalid={Boolean(confirmationError)}
+                    aria-describedby={
+                      confirmationError
+                        ? "password-confirmation-error"
+                        : undefined
+                    }
                     required
                   />
-                  {getError("password_confirmation") && (
-                    <p className="text-red-500 text-sm flex items-center mt-1">
-                      <AlertCircle className="w-4 h-4 mr-1" />
-                      {getError("password_confirmation")}
+                  {confirmationError && (
+                    <p
+                      id="password-confirmation-error"
+                      role="alert"
+                      className="text-destructive text-sm flex items-center gap-1.5"
+                    >
+                      <AlertCircle
+                        className="w-4 h-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                      {confirmationError}
                     </p>
                   )}
                 </div>
 
                 <Button
                   type="submit"
-                  className="w-full bg-orange-500 hover:bg-orange-600 text-white"
+                  className="w-full bg-brand hover:bg-brand-hover text-brand-foreground h-10"
                   disabled={processing}
                 >
-                  {processing ? "Creating Account..." : "Create Account"}
+                  {processing ? "Creating account…" : "Create account"}
                 </Button>
               </form>
 
-              <div className="relative my-4">
+              <div className="relative my-5">
                 <div className="absolute inset-0 flex items-center">
                   <span className="w-full border-t" />
                 </div>
-                <div className="relative flex justify-center text-xs uppercase">
+                <div className="relative flex justify-center text-xs uppercase tracking-wider">
                   <span className="bg-card px-2 text-muted-foreground">
                     Or continue with
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-3">
                 <form
                   action={user_google_oauth2_omniauth_authorize_path()}
                   method="post"
                 >
                   <FormAuthenticityField />
-                  <button
-                    className="inline-flex h-10 w-full items-center justify-center whitespace-nowrap rounded-md bg-orange-500 text-sm font-medium text-white ring-offset-background transition-colors hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  <Button
                     type="submit"
+                    variant="outline"
+                    className="w-full h-10"
                   >
-                    <Google className="mr-2 h-4 w-4" />
+                    <Google className="h-4 w-4" />
                     Google
-                  </button>
+                  </Button>
                 </form>
 
                 <form
@@ -351,13 +455,14 @@ export default function Register() {
                   method="post"
                 >
                   <FormAuthenticityField />
-                  <button
-                    className="inline-flex h-10 w-full items-center justify-center whitespace-nowrap rounded-md bg-orange-500 text-sm font-medium text-white ring-offset-background transition-colors hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  <Button
                     type="submit"
+                    variant="outline"
+                    className="w-full h-10"
                   >
-                    <GitHub className="mr-2 h-4 w-4" />
+                    <GitHub className="h-4 w-4" />
                     GitHub
-                  </button>
+                  </Button>
                 </form>
               </div>
 
@@ -367,15 +472,15 @@ export default function Register() {
                 </span>
                 <Link
                   href={new_user_session_path()}
-                  className="text-orange-500 hover:text-orange-600 font-medium"
+                  className="text-brand-text hover:underline underline-offset-4 font-medium"
                 >
-                  Sign In
+                  Sign in
                 </Link>
               </div>
             </CardContent>
           </Card>
         </div>
-      </div>
+      </main>
     </>
   );
 }

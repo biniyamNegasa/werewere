@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useEffect, useMemo, useReducer } from "react";
 import { Head } from "@inertiajs/react";
 import PropTypes from "prop-types";
 import AppNavigationRail from "@/components/AppNavigationRail";
@@ -6,8 +6,46 @@ import ListPanel from "@/components/ListPanel";
 import ChatWindow from "@/components/ChatWindow";
 import { useChatStore } from "@/stores/chatStore";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertCircle, CheckCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { AlertCircle, CheckCircle, X } from "lucide-react";
 import { usePresence } from "@/hooks/usePresence";
+
+const initialWorkspaceState = {
+  activeList: "chats", // "chats" | "contacts" | "settings"
+  isMobileMenuOpen: false,
+  notification: { status: "hidden" }, // { status: "hidden" } | { status: "visible", variant: "success" | "error", message: string }
+};
+
+function workspaceReducer(state, action) {
+  switch (action.type) {
+    case "SELECT_LIST":
+      return {
+        ...state,
+        activeList: action.list,
+        isMobileMenuOpen: false,
+      };
+    case "OPEN_MOBILE_MENU":
+      return { ...state, isMobileMenuOpen: true };
+    case "CLOSE_MOBILE_MENU":
+      return { ...state, isMobileMenuOpen: false };
+    case "SHOW_NOTIFICATION":
+      return {
+        ...state,
+        notification: {
+          status: "visible",
+          variant: action.variant,
+          message: action.message,
+        },
+      };
+    case "DISMISS_NOTIFICATION":
+      return {
+        ...state,
+        notification: { status: "hidden" },
+      };
+    default:
+      return state;
+  }
+}
 
 export default function ChatsIndex(props) {
   const syncProps = useChatStore((state) => state.syncProps);
@@ -28,34 +66,57 @@ export default function ChatsIndex(props) {
     [chats, activeChatId],
   );
 
-  const [activeList, setActiveList] = useState("chats");
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [notification, setNotification] = useState(null);
+  const [workspace, dispatch] = useReducer(
+    workspaceReducer,
+    initialWorkspaceState,
+  );
+  const { activeList, isMobileMenuOpen, notification } = workspace;
 
   useEffect(() => {
     syncProps(props);
-  }, [props]);
+  }, [props, syncProps]);
 
   useEffect(() => {
     const flashMessage = props.flash?.notice || props.flash?.alert;
-    const flashType = props.flash?.notice ? "success" : "error";
+    const variant = props.flash?.notice ? "success" : "error";
 
     if (flashMessage) {
-      setNotification({ message: flashMessage, type: flashType });
+      dispatch({ type: "SHOW_NOTIFICATION", variant, message: flashMessage });
 
-      // Set a timer to clear our local notification after 1.5 seconds
-      const timer = setTimeout(() => {
-        setNotification(null);
-      }, 1500);
-
-      // Cleanup the timer if the component unmounts or if a new flash message arrives
-      return () => clearTimeout(timer);
+      // Keep error alerts visible until dismissed (WCAG 2.2.2); auto-dismiss success notices after 5s
+      if (variant === "success") {
+        const timer = setTimeout(() => {
+          dispatch({ type: "DISMISS_NOTIFICATION" });
+        }, 5000);
+        return () => clearTimeout(timer);
+      }
     }
   }, [props.flash]);
+
+  // Close mobile navigation drawer on Escape
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        dispatch({ type: "CLOSE_MOBILE_MENU" });
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isMobileMenuOpen]);
+
+  const handleSelectList = (list) => {
+    dispatch({ type: "SELECT_LIST", list });
+  };
 
   const handleBackToList = () => {
     setActiveChat(null);
   };
+
+  const totalUnread = useMemo(
+    () => chats.reduce((sum, chat) => sum + (chat.unread_count || 0), 0),
+    [chats],
+  );
 
   if (!currentUser) {
     return null;
@@ -63,62 +124,90 @@ export default function ChatsIndex(props) {
 
   return (
     <>
-      <Head title="WereWere - Chats" />
-      <main className="h-screen bg-background text-foreground flex flex-col overflow-hidden">
-        {notification && (
-          <div className="p-4 border-b border-border">
+      <Head
+        title={
+          totalUnread > 0
+            ? `(${totalUnread}) WereWere — Chats`
+            : "WereWere — Chats"
+        }
+      />
+      <main className="h-dvh bg-background text-foreground flex flex-col overflow-hidden">
+        {notification.status === "visible" && (
+          <div className="px-4 py-3 border-b border-border">
             <Alert
               variant={
-                notification.type === "error" ? "destructive" : "default"
+                notification.variant === "error" ? "destructive" : "default"
               }
-              className={
-                notification.type === "success"
-                  ? "border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200"
+              role={notification.variant === "error" ? "alert" : "status"}
+              className={`flex items-center justify-between gap-3 ${
+                notification.variant === "success"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
                   : ""
-              }
+              }`}
             >
-              {notification.type === "success" ? (
-                <CheckCircle className="h-4 w-4" />
-              ) : (
-                <AlertCircle className="h-4 w-4" />
-              )}
-              <AlertDescription>{notification.message}</AlertDescription>
+              <div className="flex items-center gap-2 min-w-0">
+                {notification.variant === "success" ? (
+                  <CheckCircle
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <AlertCircle
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <AlertDescription>{notification.message}</AlertDescription>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => dispatch({ type: "DISMISS_NOTIFICATION" })}
+                aria-label="Dismiss notification"
+                className="h-7 w-7 shrink-0"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </Alert>
           </div>
         )}
-        <div className="flex flex-1 overflow-hidden">
+        <div className="flex flex-1 min-h-0 overflow-hidden">
           <div
-            className={`${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"} h-full md:translate-x-0 fixed md:relative z-50 transition-transform duration-300 ease-in-out`}
+            className={`${isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"} h-full md:translate-x-0 fixed md:relative z-50 transition-transform duration-300 ease-out motion-reduce:transition-none`}
           >
             <AppNavigationRail
               activeList={activeList}
-              onSelect={setActiveList}
+              onSelect={handleSelectList}
               currentUser={currentUser}
-              onMobileMenuToggle={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              onCloseMobileMenu={() => dispatch({ type: "CLOSE_MOBILE_MENU" })}
             />
           </div>
 
           {isMobileMenuOpen && (
             <div
               className="fixed inset-0 bg-black/50 z-40 md:hidden"
-              onClick={() => setIsMobileMenuOpen(false)}
+              onClick={() => dispatch({ type: "CLOSE_MOBILE_MENU" })}
+              aria-hidden="true"
             />
           )}
 
-          <div className="flex-1 flex h-full relative">
+          <div className="flex-1 flex min-w-0 h-full relative">
             <div
-              className={`${activeChat ? "hidden md:flex" : "flex"} w-full md:w-2/5 h-full border-r border-border bg-card`}
+              className={`${activeChat ? "hidden md:flex" : "flex"} w-full md:w-2/5 md:max-w-sm lg:max-w-md min-w-0 h-full border-e border-border bg-card`}
             >
               <ListPanel
                 activeList={activeList}
-                setActiveList={setActiveList}
-                onMobileMenuToggle={() => setIsMobileMenuOpen(true)}
+                setActiveList={handleSelectList}
+                onMobileMenuToggle={() =>
+                  dispatch({ type: "OPEN_MOBILE_MENU" })
+                }
                 activeChat={activeChat}
               />
             </div>
 
             <div
-              className={`${!activeChat ? "hidden md:flex" : "flex"} flex-1 h-full`}
+              className={`${!activeChat ? "hidden md:flex" : "flex"} flex-1 min-w-0 h-full`}
             >
               <ChatWindow activeChat={activeChat} onBack={handleBackToList} />
             </div>

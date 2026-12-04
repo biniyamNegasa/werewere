@@ -47,17 +47,25 @@ class AppearanceChannel < ApplicationCable::Channel
     "presence_connections:#{current_user.id}"
   end
 
-  # Read-modify-write is racy in theory, but presence tolerates that; with a
-  # null cache store (development default) this degrades to per-tab behavior.
+  # Use atomic cache increment/decrement when backed by SolidCache/Redis;
+  # falls back cleanly on NullStore (development/test default).
   def register_connection
-    count = (Rails.cache.read(connection_count_key) || 0) + 1
-    Rails.cache.write(connection_count_key, count, expires_in: 1.day)
-    count
+    count = Rails.cache.increment(connection_count_key, 1, expires_in: 1.day)
+    if count.nil?
+      Rails.cache.write(connection_count_key, 1, raw: true, expires_in: 1.day)
+      1
+    else
+      count
+    end
   end
 
   def unregister_connection
-    count = [ (Rails.cache.read(connection_count_key) || 1) - 1, 0 ].max
-    Rails.cache.write(connection_count_key, count, expires_in: 1.day)
-    count
+    count = Rails.cache.decrement(connection_count_key, 1, expires_in: 1.day)
+    if count.nil? || count <= 0
+      Rails.cache.write(connection_count_key, 0, raw: true, expires_in: 1.day)
+      0
+    else
+      count
+    end
   end
 end

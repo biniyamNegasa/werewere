@@ -13,7 +13,15 @@ class ChatChannel < ApplicationCable::Channel
     message_body = data["message"].to_s.strip
 
     return if message_body.blank?
-    return if blocked_in_direct_chat?
+
+    if blocked_in_direct_chat?
+      transmit({
+        type: "message_error",
+        reason: "blocked",
+        message: "You cannot send messages in this conversation."
+      })
+      return
+    end
 
     message = @chat.messages.new(user: current_user, body: message_body)
 
@@ -37,8 +45,27 @@ class ChatChannel < ApplicationCable::Channel
         })
       end
     else
-      Rails.logger.error "Failed to save message: #{message.errors.full_messages.to_sentence}"
+      error_text = message.errors.full_messages.to_sentence
+      Rails.logger.error "Failed to save message: #{error_text}"
+      transmit({
+        type: "message_error",
+        reason: "invalid",
+        message: error_text
+      })
     end
+  end
+
+  def typing
+    return if blocked_in_direct_chat?
+
+    ActionCable.server.broadcast(
+      "chat_channel_#{@chat.id}",
+      {
+        type: "typing",
+        user_id: current_user.id,
+        username: current_user.username
+      }
+    )
   end
 
   def unsubscribed

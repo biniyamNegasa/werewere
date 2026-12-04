@@ -150,9 +150,13 @@ want to exercise rate limits locally.
 The app deploys with [Kamal](https://kamal-deploy.org/), configured in
 [`config/deploy.yml`](config/deploy.yml). Kamal builds the Docker image on
 your machine, pushes it to GitHub Container Registry, and runs it on the
-server behind kamal-proxy, which handles Let's Encrypt TLS and
-zero-downtime deploys. Postgres runs on the same server as a Kamal
-accessory.
+server behind kamal-proxy (zero-downtime deploys). Postgres runs on the
+same server as a Kamal accessory.
+
+The server's system **Caddy** owns ports 80/443 (it also serves other
+sites) and terminates TLS for this domain; kamal-proxy listens behind it
+on `127.0.0.1:8080`. This is a one-time arrangement configured in steps
+5–6 below.
 
 The steps below assume an AlmaLinux (RHEL-compatible) VPS; adapt the
 package commands for other distros.
@@ -179,7 +183,7 @@ your SSH key is in the server's `/root/.ssh/authorized_keys`.
 ### 2. DNS
 
 Point an A record for your domain at the VPS IP **before** the first
-deploy — kamal-proxy needs it resolving to obtain the certificate.
+deploy — Caddy needs it resolving to obtain the TLS certificate.
 
 ### 3. Fill in config/deploy.yml
 
@@ -192,36 +196,61 @@ The image name and GHCR registry settings are already configured.
 
 ### 4. Secrets (on your local machine)
 
-Create a GitHub Personal Access Token (classic) with the
-`write:packages` scope for pushing images, then export everything
-[`.kamal/secrets`](.kamal/secrets) expects:
+[`.kamal/secrets`](.kamal/secrets) reads all deploy secrets from a
+gitignored `.env.production` file at the repo root — no shell exports
+needed. Create it with these keys:
 
 ```bash
-export KAMAL_REGISTRY_PASSWORD=<github PAT with write:packages>
-export POSTGRES_PASSWORD=<strong database password>
-export GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=...
-export GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
+# .env.production  (chmod 600)
+KAMAL_REGISTRY_PASSWORD=<github PAT (classic) with write:packages scope>
+POSTGRES_PASSWORD=<strong database password>
+GITHUB_CLIENT_ID=...
+GITHUB_CLIENT_SECRET=...
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
 ```
 
 `RAILS_MASTER_KEY` is read from `config/master.key` automatically.
+(The plain `.env` file is for local development only — kamal never
+reads it.)
 
 Register production OAuth apps (separate from the localhost ones) with
 callback URLs `https://<your-domain>/users/auth/github/callback` and
 `https://<your-domain>/users/auth/google_oauth2/callback`.
 
-### 5. First deploy
+### 5. Point kamal-proxy at localhost ports (one-time)
+
+Because system Caddy owns 80/443, tell kamal-proxy to bind high ports on
+loopback only:
+
+```bash
+bin/kamal proxy boot_config set --publish-host-ip 127.0.0.1 --http-port 8080 --https-port 8443
+```
+
+### 6. Add the site to Caddy on the server (one-time)
+
+Append to `/etc/caddy/Caddyfile`:
+
+```
+werewere.biniyamnegasa.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+then `systemctl reload caddy`. Caddy obtains the TLS certificate for the
+domain and proxies HTTP + WebSockets to kamal-proxy.
+
+### 7. First deploy
 
 ```bash
 bin/kamal setup
 ```
 
-This installs Docker prerequisites on the server if needed, boots the
-Postgres accessory, builds and pushes the image, and starts the app —
-the container entrypoint runs `db:prepare`, creating and migrating all
-four databases (primary, cache, queue, cable). kamal-proxy fetches the
-TLS certificate on first request.
+This boots the Postgres accessory, builds and pushes the image, and
+starts the app — the container entrypoint runs `db:prepare`, creating
+and migrating all four databases (primary, cache, queue, cable).
 
-### 6. Redeploying
+### 8. Redeploying
 
 ```bash
 bin/kamal deploy

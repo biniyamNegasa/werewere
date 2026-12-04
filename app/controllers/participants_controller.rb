@@ -29,7 +29,7 @@ class ParticipantsController < ApplicationController
 
       head :no_content
     else
-      head :unprocessable_entity
+      head :unprocessable_content
     end
   end
 end

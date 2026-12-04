@@ -1,7 +1,7 @@
 source "https://rubygems.org"
 
 # Bundle edge Rails instead: gem "rails", github: "rails/rails", branch: "main"
-gem "rails", "~> 8.0.2"
+gem "rails", "~> 8.1.4"
 # Use postgresql as the database for Active Record
 gem "pg", "~> 1.1"
 # Use the Puma web server [https://github.com/puma/puma]
@@ -61,11 +61,11 @@ gem "dotenv-rails", "~> 3.1"
 
 gem "vite_rails", "~> 3.0"
 
-gem "devise", "~> 4.9"
+gem "devise", "~> 5.0"
 
 gem "js-routes", "~> 2.3"
 
-gem "inertia_rails-contrib", "~> 0.5.1"
+gem "inertia_rails-contrib", "~> 0.6.0"
 
 gem "omniauth-github", "~> 2.0"
 gem "omniauth-rails_csrf_protection"

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Head, useForm, Link } from "@inertiajs/react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -10,9 +11,16 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { MessageCircle, ArrowLeft, AlertCircle } from "lucide-react";
+import {
+  MessageCircle,
+  ArrowLeft,
+  AlertCircle,
+  Eye,
+  EyeOff,
+} from "lucide-react";
 import {
   new_user_registration_path,
+  new_user_password_path,
   user_session_path,
   root_path,
   user_github_omniauth_authorize_path,
@@ -22,8 +30,10 @@ import {
 import { GitHub } from "@/components/icons/GitHub";
 import { Google } from "@/components/icons/Google";
 import FormAuthenticityField from "@/components/FormAuthenticityField";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export default function Login({ alert, notice }) {
+  const [showPassword, setShowPassword] = useState(false);
   const { data, setData, post, processing, errors } = useForm({
     user: {
       login: "",
@@ -42,138 +52,189 @@ export default function Login({ alert, notice }) {
           },
         });
       },
-      onError: (backendErrors) => {
-        console.error("Login errors:", backendErrors);
-      },
     });
   };
 
   return (
     <>
-      <Head title="Log In - WereWere" />
-      <div className="min-h-screen bg-gradient-to-br from-background to-orange-50 dark:to-orange-950/20 flex items-center justify-center p-4">
+      <Head title="Sign in — WereWere" />
+      <main className="min-h-dvh bg-gradient-to-br from-background to-brand-subtle/60 flex items-center justify-center p-4">
         <div className="w-full max-w-md">
           {/* Header */}
-          <div className="text-center mb-8">
-            <Link
-              href={root_path()}
-              className="inline-flex items-center text-muted-foreground hover:text-foreground mb-6"
-            >
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Home
-            </Link>
-            <div className="flex items-center justify-center space-x-2 mb-4">
-              <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-orange-600 rounded-lg flex items-center justify-center">
-                <MessageCircle className="w-6 h-6 text-white" />
+          <div className="mb-8">
+            <div className="flex items-center justify-between mb-6">
+              <Link
+                href={root_path()}
+                className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground transition-colors rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowLeft className="w-4 h-4 me-2" aria-hidden="true" />
+                Back to home
+              </Link>
+              <ThemeToggle className="hover:bg-brand-subtle" />
+            </div>
+            <div className="flex items-center justify-center gap-2.5 mb-2">
+              <div className="w-10 h-10 bg-brand rounded-lg flex items-center justify-center">
+                <MessageCircle
+                  className="w-6 h-6 text-brand-foreground"
+                  aria-hidden="true"
+                />
               </div>
-              <h1 className="text-3xl font-bold text-foreground">WereWere</h1>
+              <h1 className="text-3xl font-bold tracking-tight text-foreground">
+                WereWere
+              </h1>
             </div>
           </div>
 
-          <Card className="border-orange-100 dark:border-orange-900/20">
+          <Card className="border-brand-border/80">
             <CardHeader className="text-center">
-              <CardTitle className="text-2xl">Welcome Back</CardTitle>
+              <CardTitle className="text-2xl">Welcome back</CardTitle>
               <CardDescription>
-                Enter your credentials to access your account
+                Enter your email or username to sign in
               </CardDescription>
             </CardHeader>
             <CardContent>
               {(alert || notice) && (
                 <Alert
                   variant={alert ? "destructive" : "default"}
-                  className="mb-2"
+                  role={alert ? "alert" : "status"}
+                  className="mb-4"
                 >
-                  <AlertCircle className="h-4 w-4" />
+                  <AlertCircle className="h-4 w-4" aria-hidden="true" />
                   <AlertDescription>{alert || notice}</AlertDescription>
                 </Alert>
               )}
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="login">Email or Username</Label>
+                  <Label htmlFor="login">Email or username</Label>
                   <Input
                     id="login"
+                    name="user[login]"
                     type="text"
-                    placeholder="your@email.com or your_username"
+                    autoComplete="username"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    enterKeyHint="next"
+                    placeholder="name@example.com or alex_dev"
                     value={data.user.login}
                     onChange={(e) => setData("user.login", e.target.value)}
-                    className={`focus:ring-orange-500 focus:border-orange-500 ${
-                      errors.login
-                        ? "border-red-500 focus:border-red-500 focus:ring-red-500"
-                        : ""
-                    }`}
+                    aria-invalid={Boolean(errors.login)}
+                    aria-describedby={errors.login ? "login-error" : undefined}
                     required
                   />
                   {errors.login && (
-                    <p className="text-red-500 text-sm flex items-center mt-1">
-                      <AlertCircle className="w-4 h-4 mr-1" />
+                    <p
+                      id="login-error"
+                      role="alert"
+                      className="text-destructive text-sm flex items-center gap-1.5 mt-1"
+                    >
+                      <AlertCircle
+                        className="w-4 h-4 shrink-0"
+                        aria-hidden="true"
+                      />
                       {errors.login}
                     </p>
                   )}
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="password">Password</Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    value={data.user.password}
-                    onChange={(e) => setData("user.password", e.target.value)}
-                    className={`focus:ring-orange-500 focus:border-orange-500 ${
-                      errors.password
-                        ? "border-red-500 focus:border-red-500 focus:ring-red-500"
-                        : ""
-                    }`}
-                    required
-                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="password">Password</Label>
+                    <Link
+                      href={new_user_password_path()}
+                      className="text-xs text-brand-text hover:underline underline-offset-4 font-medium"
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      name="user[password]"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      enterKeyHint="done"
+                      value={data.user.password}
+                      onChange={(e) => setData("user.password", e.target.value)}
+                      aria-invalid={Boolean(errors.password)}
+                      aria-describedby={
+                        errors.password ? "password-error" : undefined
+                      }
+                      className="pe-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={
+                        showPassword ? "Hide password" : "Show password"
+                      }
+                      aria-pressed={showPassword}
+                      className="absolute inset-y-0 end-0 px-3 flex items-center text-muted-foreground hover:text-foreground rounded-e-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
                   {errors.password && (
-                    <p className="text-red-500 text-sm flex items-center mt-1">
-                      <AlertCircle className="w-4 h-4 mr-1" />
+                    <p
+                      id="password-error"
+                      role="alert"
+                      className="text-destructive text-sm flex items-center gap-1.5 mt-1"
+                    >
+                      <AlertCircle
+                        className="w-4 h-4 shrink-0"
+                        aria-hidden="true"
+                      />
                       {errors.password}
                     </p>
                   )}
                 </div>
 
-                {/* General authentication errors */}
                 {errors.error && (
-                  <Alert variant="destructive">
-                    <AlertCircle className="h-4 w-4" />
+                  <Alert variant="destructive" role="alert">
+                    <AlertCircle className="h-4 w-4" aria-hidden="true" />
                     <AlertDescription>{errors.error}</AlertDescription>
                   </Alert>
                 )}
 
                 <Button
                   type="submit"
-                  className="w-full bg-orange-500 hover:bg-orange-600 text-white"
+                  className="w-full bg-brand hover:bg-brand-hover text-brand-foreground h-10"
                   disabled={processing}
                 >
-                  {processing ? "Signing In..." : "Sign In"}
+                  {processing ? "Signing in…" : "Sign in"}
                 </Button>
               </form>
 
-              <div className="relative my-4">
+              <div className="relative my-5">
                 <div className="absolute inset-0 flex items-center">
                   <span className="w-full border-t" />
                 </div>
-                <div className="relative flex justify-center text-xs uppercase">
+                <div className="relative flex justify-center text-xs uppercase tracking-wider">
                   <span className="bg-card px-2 text-muted-foreground">
                     Or continue with
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-3">
                 <form
                   action={user_google_oauth2_omniauth_authorize_path()}
                   method="post"
                 >
                   <FormAuthenticityField />
-                  <button
-                    className="inline-flex h-10 w-full items-center justify-center whitespace-nowrap rounded-md bg-orange-500 text-sm font-medium text-white ring-offset-background transition-colors hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  <Button
                     type="submit"
+                    variant="outline"
+                    className="w-full h-10"
                   >
-                    <Google className="mr-2 h-4 w-4" />
+                    <Google className="h-4 w-4" />
                     Google
-                  </button>
+                  </Button>
                 </form>
 
                 <form
@@ -181,33 +242,32 @@ export default function Login({ alert, notice }) {
                   method="post"
                 >
                   <FormAuthenticityField />
-                  <button
-                    className="inline-flex h-10 w-full items-center justify-center whitespace-nowrap rounded-md bg-orange-500 text-sm font-medium text-white ring-offset-background transition-colors hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  <Button
                     type="submit"
+                    variant="outline"
+                    className="w-full h-10"
                   >
-                    <GitHub className="mr-2 h-4 w-4" />
+                    <GitHub className="h-4 w-4" />
                     GitHub
-                  </button>
+                  </Button>
                 </form>
               </div>
 
               <div className="mt-6 text-center text-sm">
                 <span className="text-muted-foreground">
-                  Don't have an account?{" "}
+                  Don’t have an account?{" "}
                 </span>
                 <Link
                   href={new_user_registration_path()}
-                  className="text-orange-500 hover:text-orange-600 font-medium"
+                  className="text-brand-text hover:underline underline-offset-4 font-medium"
                 >
-                  Sign Up
+                  Sign up
                 </Link>
               </div>
             </CardContent>
           </Card>
         </div>
-      </div>
+      </main>
     </>
   );
 }
-
-Login.propTypes = {};

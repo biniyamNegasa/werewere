@@ -1,14 +1,12 @@
 # frozen_string_literal: true
 
 class Users::SessionsController < Devise::SessionsController
-  # before_action :configure_sign_in_params, only: [:create]
   skip_before_action :authenticate_user!, only: [ :new, :create ]
 
   rate_limit to: 10, within: 1.minute, only: :create
 
   # GET /resource/sign_in
   def new
-    #   super
     render inertia: "Auth/Login", props: {
       alert: flash[:alert],
       notice: flash[:notice]
@@ -31,13 +29,13 @@ class Users::SessionsController < Devise::SessionsController
 
   # DELETE /resource/sign_out
   def destroy
-    session.delete(:user_update_params)
+    session.delete(:pending_profile_update)
     session.delete(:reauthenticated_at)
+    session.delete(:reauthenticated_user_id)
 
     signed_out = sign_out_and_redirect(resource_name)
     set_flash_message!(:notice, :signed_out) if signed_out
   end
-
 
   protected
 
@@ -46,11 +44,15 @@ class Users::SessionsController < Devise::SessionsController
   end
 
   def after_sign_in_path_for(resource)
-    if session[:user_update_params].present?
+    pending = session[:pending_profile_update]
+    if pending.is_a?(Hash) && pending["user_id"] == resource.id
       session[:reauthenticated_at] = Time.current.iso8601
+      session[:reauthenticated_user_id] = resource.id
 
       edit_user_registration_path
     else
+      # Clear any stale pending update belonging to a different user
+      session.delete(:pending_profile_update)
       authenticated_root_path
     end
   end
@@ -58,10 +60,4 @@ class Users::SessionsController < Devise::SessionsController
   def after_sign_out_path_for(resource_or_scope)
     root_path
   end
-
-
-  # If you have extra params to permit, append them to the sanitizer.
-  # def configure_sign_in_params
-  #   devise_parameter_sanitizer.permit(:sign_in, keys: [:attribute])
-  # end
 end

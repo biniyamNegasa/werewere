@@ -14,8 +14,7 @@ RSpec.describe "ChatsControllers", type: :request do
       end
     end
 
-    # By adding `inertia: true`, we activate the special Inertia RSpec helpers!
-    context "when user is authenticated", inertia: true do
+    context "when user is authenticated" do
       before do
         # Create chat and contact data for the test setup
         @chat = create(:chat)
@@ -89,6 +88,36 @@ RSpec.describe "ChatsControllers", type: :request do
         post chats_path, params: { user_id: user_b.id }
         expect(response).to redirect_to(new_user_session_path)
       end
+    end
+  end
+
+  describe "GET /chats/:id/messages" do
+    let(:chat) { create(:chat) }
+
+    before do
+      create(:participant, user: user_a, chat: chat)
+      create(:participant, user: user_b, chat: chat)
+      sign_in user_a
+    end
+
+    it "returns older messages before the given cursor" do
+      m1 = create(:message, chat: chat, user: user_a, body: "first")
+      m2 = create(:message, chat: chat, user: user_b, body: "second")
+      m3 = create(:message, chat: chat, user: user_a, body: "third")
+
+      get messages_chat_path(chat), params: { before_id: m3.id }
+
+      expect(response).to have_http_status(:ok)
+      payload = JSON.parse(response.body)
+      expect(payload["messages"].map { |m| m["id"] }).to eq([ m1.id, m2.id ])
+      expect(payload["has_more_messages"]).to be(false)
+    end
+
+    it "returns 404 for chats the user does not belong to" do
+      other_chat = create(:chat)
+      get messages_chat_path(other_chat)
+
+      expect(response).to have_http_status(:not_found)
     end
   end
 

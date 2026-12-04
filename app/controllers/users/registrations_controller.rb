@@ -33,8 +33,9 @@ class Users::RegistrationsController < Devise::RegistrationsController
 
   # GET /resource/edit
   def edit
-    if session[:user_update_params]
-      resource.assign_attributes(session.delete(:user_update_params))
+    pending_params = consume_pending_profile_update_for(resource)
+    if pending_params.present?
+      resource.assign_attributes(pending_params)
       resource.valid?
     end
 
@@ -49,9 +50,12 @@ class Users::RegistrationsController < Devise::RegistrationsController
   def update
     unless recently_reauthenticated?
       # Never stash passwords in the session cookie; the user re-enters them
-      # after re-authenticating.
-      session[:user_update_params] =
-        account_update_params.except(:password, :password_confirmation).to_h
+      # after re-authenticating. Bind the stashed params to the user's ID so
+      # a different user signing in on this browser cannot inherit them.
+      session[:pending_profile_update] = {
+        "user_id" => current_user.id,
+        "params" => account_update_params.except(:password, :password_confirmation).to_h
+      }
 
       sign_out(current_user)
 
@@ -60,7 +64,8 @@ class Users::RegistrationsController < Devise::RegistrationsController
     end
 
     # Session round-trips stringify keys; normalize so both sources behave alike.
-    update_params = (session.delete(:user_update_params).presence || account_update_params.to_h).with_indifferent_access
+    stashed = consume_pending_profile_update_for(current_user)
+    update_params = (stashed.presence || account_update_params.to_h).with_indifferent_access
 
     self.resource = resource_class.to_adapter.get!(send(:"current_#{resource_name}").to_key)
     prev_unconfirmed_email = resource.unconfirmed_email if resource.respond_to?(:unconfirmed_email)
@@ -101,32 +106,30 @@ class Users::RegistrationsController < Devise::RegistrationsController
     respond_with_navigational(resource) { redirect_to after_sign_out_path_for(resource_name) }
   end
 
-  # GET /resource/cancel
-  # Forces the session data which is usually expired after sign
-  # in to be expired now. This is useful if the user wants to
-  # cancel oauth signing in/up in the middle of the process,
-  # removing all OAuth session data.
-  # def cancel
-  #   super
-  # end
-
   protected
 
+  def consume_pending_profile_update_for(user)
+    pending = session.delete(:pending_profile_update)
+    return nil unless pending.is_a?(Hash) && pending["user_id"] == user.id
+
+    pending["params"]
+  end
+
   # The session serializer round-trips Time as an ISO 8601 string, so parse
-  # rather than compare the raw value.
+  # rather than compare the raw value, and verify the re-auth belongs to current_user.
   def recently_reauthenticated?
+    return false unless session[:reauthenticated_user_id] == current_user&.id
+
     reauthenticated_at = Time.zone.parse(session[:reauthenticated_at].to_s)
     reauthenticated_at.present? && reauthenticated_at > 3.minutes.ago
   rescue ArgumentError
     false
   end
 
-  # If you have extra params to permit, append them to the sanitizer.
   def configure_sign_up_params
     devise_parameter_sanitizer.permit(:sign_up, keys: [ :username, :email, :password, :password_confirmation ])
   end
 
-  # If you have extra params to permit, append them to the sanitizer.
   def configure_account_update_params
     devise_parameter_sanitizer.permit(:account_update, keys: [ :username, :email, :password, :password_confirmation ])
   end
@@ -134,14 +137,4 @@ class Users::RegistrationsController < Devise::RegistrationsController
   def after_update_path_for(resource)
     edit_user_registration_path
   end
-
-  # The path used after sign up.
-  # def after_sign_up_path_for(resource)
-  #   super(resource)
-  # end
-
-  # The path used after sign up for inactive accounts.
-  # def after_inactive_sign_up_path_for(resource)
-  #   super(resource)
-  # end
 end

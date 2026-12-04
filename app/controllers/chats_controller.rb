@@ -1,4 +1,6 @@
 class ChatsController < ApplicationController
+  MESSAGES_PAGE_SIZE = 50
+
   before_action :authenticate_user!
 
   def index
@@ -6,9 +8,16 @@ class ChatsController < ApplicationController
               .includes(:users, participants: :user, messages: :user)
               .order(updated_at: :desc)
 
-    contacts = current_user.contact_users.order(last_seen_at: :desc).as_json(
-      only: [ :id, :username, :status, :last_seen_at ]
-    )
+    accepted_contact_ids = current_user.contacts.accepted.pluck(:contact_id)
+    blocked_user_ids = current_user.contacts.blocked.pluck(:contact_id)
+
+    contacts = User.where(id: accepted_contact_ids)
+                   .order(last_seen_at: :desc)
+                   .as_json(only: [ :id, :username, :status, :last_seen_at ])
+
+    blocked_users = User.where(id: blocked_user_ids)
+                        .order(:username)
+                        .as_json(only: [ :id, :username ])
 
     enriched_chats = chats.map { |chat| serialize_chat(chat) }
 
@@ -18,6 +27,7 @@ class ChatsController < ApplicationController
     render inertia: "Chats/Index", props: {
       chats: -> { enriched_chats },
       contacts: -> { contacts },
+      blockedUsers: -> { blocked_users },
       preselectedChat: -> { preselected_chat }
     }
   end
@@ -41,13 +51,33 @@ class ChatsController < ApplicationController
     redirect_to chats_path, alert: "Could not find the user to chat with."
   end
 
+  # GET /chats/:id/messages?before_id=123
+  def messages
+    chat = current_user.chats.find(params[:id])
+    scope = chat.messages.includes(:user).reorder(id: :desc)
+    scope = scope.where("id < ?", params[:before_id].to_i) if params[:before_id].present?
+
+    batch = scope.limit(MESSAGES_PAGE_SIZE + 1).to_a
+    has_more = batch.size > MESSAGES_PAGE_SIZE
+    page_messages = batch.first(MESSAGES_PAGE_SIZE).reverse
+
+    render json: {
+      messages: page_messages.as_json(include: { user: { only: [ :id, :username ] } }),
+      has_more_messages: has_more
+    }
+  rescue ActiveRecord::RecordNotFound
+    head :not_found
+  end
+
   private
 
   def serialize_chat(chat, for_user: current_user)
     return nil unless chat
 
     participant = chat.participants.find { |p| p.user_id == for_user.id }
-    messages = chat.messages.to_a
+    all_messages = chat.messages.to_a
+    has_more_messages = all_messages.size > MESSAGES_PAGE_SIZE
+    recent_messages = all_messages.last(MESSAGES_PAGE_SIZE)
 
     chat.as_json(
       only: [ :id, :name, :chat_type, :created_at, :updated_at ],
@@ -57,11 +87,12 @@ class ChatsController < ApplicationController
         }
       }
     ).merge(
-      messages: messages.as_json(
+      messages: recent_messages.as_json(
         include: { user: { only: [ :id, :username ] } }
       ),
-      unread_count: unread_count_for(participant, messages),
-      last_message: messages.last&.as_json(
+      has_more_messages: has_more_messages,
+      unread_count: unread_count_for(participant, all_messages),
+      last_message: all_messages.last&.as_json(
         include: { user: { only: [ :id, :username ] } }
       )
     )

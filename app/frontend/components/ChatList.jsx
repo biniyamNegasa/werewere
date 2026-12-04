@@ -1,22 +1,66 @@
 import PropTypes from "prop-types";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { MessageCircle } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
 
-export default function ChatList({ chats, onSelectChat, activeChat }) {
+export default function ChatList({
+  chats,
+  onSelectChat,
+  activeChat,
+  searchQuery,
+  onClearSearch,
+  onStartNewChat,
+}) {
   if (!chats || chats.length === 0) {
+    if (searchQuery) {
+      return (
+        <div className="flex flex-col items-center justify-center h-64 text-center p-6">
+          <p className="text-foreground font-medium">
+            No chats matching “{searchQuery}”
+          </p>
+          <p className="text-sm text-muted-foreground mt-1">
+            Try a different username or clear the filter.
+          </p>
+          {onClearSearch && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onClearSearch}
+              className="mt-4"
+            >
+              Clear search
+            </Button>
+          )}
+        </div>
+      );
+    }
+
     return (
       <div className="flex flex-col items-center justify-center h-64 text-center p-6">
-        <div className="w-16 h-16 bg-orange-100 dark:bg-orange-900/20 rounded-full flex items-center justify-center mb-4">
-          <span className="text-2xl">💬</span>
+        <div className="w-14 h-14 bg-brand-subtle rounded-full flex items-center justify-center mb-4">
+          <MessageCircle
+            className="w-7 h-7 text-brand-text"
+            aria-hidden="true"
+          />
         </div>
-        <p className="text-muted-foreground font-medium">
-          No conversations yet
-        </p>
+        <p className="text-foreground font-medium">No conversations yet</p>
         <p className="text-sm text-muted-foreground mt-1">
-          Start a conversation with your contacts
+          Start a direct chat with anyone by username.
         </p>
+        {onStartNewChat && (
+          <Button
+            type="button"
+            size="sm"
+            onClick={onStartNewChat}
+            className="mt-4 bg-brand hover:bg-brand-hover text-brand-foreground"
+          >
+            Start a new chat
+          </Button>
+        )}
       </div>
     );
   }
@@ -38,57 +82,63 @@ export default function ChatList({ chats, onSelectChat, activeChat }) {
   };
 
   const getLastMessagePreview = (chat) => {
-    if (chat.last_message) {
-      const body = chat.last_message.body || "";
-      return body.length > 50 ? body.substring(0, 50) + "..." : body;
+    if (chat.last_message?.body) {
+      return chat.last_message.body;
     }
     return "No messages yet";
   };
 
   return (
-    <div className="p-2">
+    <div className="p-2 space-y-1" role="list" aria-label="Conversations">
       {chats.map((chat) => {
         const otherUser = chat.users[0];
         const displayName = otherUser?.username || "deleted account";
+        const isActive = chat.id === activeChat?.id;
 
         return (
-          <div
+          <button
             key={chat.id}
+            type="button"
+            role="listitem"
             onClick={() => onSelectChat(chat)}
+            aria-current={isActive ? "true" : undefined}
             className={cn(
-              "flex items-center space-x-3 p-3 rounded-lg cursor-pointer transition-colors group",
-              chat.id === activeChat?.id
-                ? "bg-orange-100 dark:bg-orange-900/20 border-l-4 border-orange-500 "
-                : "hover:bg-orange-50 dark:hover:bg-orange-900/10",
+              "w-full text-start flex items-center gap-3 p-3 rounded-lg cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              isActive
+                ? "bg-brand-subtle ring-1 ring-brand-border"
+                : "hover:bg-accent",
             )}
           >
-            <Avatar className="w-12 h-12 border-2 border-orange-100 dark:border-orange-900/20">
-              <AvatarFallback className="bg-orange-100 dark:bg-orange-900/20 text-orange-700 dark:text-orange-300 font-medium">
+            <Avatar className="w-11 h-11 shrink-0 border border-brand-border">
+              <AvatarFallback className="bg-brand-subtle text-brand-text font-medium">
                 {getInitials(otherUser)}
               </AvatarFallback>
             </Avatar>
 
             <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between">
-                <h3 className="font-medium text-foreground truncate">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-foreground truncate">
                   {displayName}
-                </h3>
-                <span className="text-xs text-muted-foreground">
+                </span>
+                <span className="text-xs text-muted-foreground shrink-0 tabular-nums">
                   {getLastMessageTime(chat)}
                 </span>
               </div>
-              <p className="text-sm text-muted-foreground truncate mt-1">
+              <p className="text-sm text-muted-foreground truncate mt-0.5">
                 {getLastMessagePreview(chat)}
               </p>
             </div>
 
-            {/* Unread badge - placeholder for future implementation */}
             {chat.unread_count > 0 && (
-              <Badge className="bg-orange-500 text-white">
-                {chat.unread_count}
+              <Badge className="bg-brand text-brand-foreground tabular-nums shrink-0">
+                <span aria-hidden="true">{chat.unread_count}</span>
+                <span className="sr-only">
+                  {chat.unread_count} unread{" "}
+                  {chat.unread_count === 1 ? "message" : "messages"}
+                </span>
               </Badge>
             )}
-          </div>
+          </button>
         );
       })}
     </div>
@@ -99,4 +149,7 @@ ChatList.propTypes = {
   chats: PropTypes.array.isRequired,
   onSelectChat: PropTypes.func.isRequired,
   activeChat: PropTypes.object,
+  searchQuery: PropTypes.string,
+  onClearSearch: PropTypes.func,
+  onStartNewChat: PropTypes.func,
 };
