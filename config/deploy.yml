@@ -1,3 +1,17 @@
+<%
+  env_file = File.expand_path(".env.production", Dir.pwd)
+  prod_env = if File.exist?(env_file)
+    File.readlines(env_file).each_with_object({}) do |line, h|
+      next if line.strip.empty? || line.strip.start_with?("#")
+      k, v = line.strip.split("=", 2)
+      h[k] = v if k && v
+    end
+  else
+    {}
+  end
+  deploy_host = ENV["DEPLOY_HOST"] || prod_env["DEPLOY_HOST"] || raise("Set DEPLOY_HOST in .env.production or your shell")
+  deploy_ssh_user = ENV["DEPLOY_SSH_USER"] || prod_env["DEPLOY_SSH_USER"] || "root"
+%>
 # Name of your application. Used to uniquely configure containers.
 service: werewere
 
@@ -12,10 +26,10 @@ image: biniyamnegasa/werewere
 # Deploy to these servers.
 servers:
   web:
-    - 192.210.186.231
+    - <%= deploy_host %>
   # job:
   #   hosts:
-  #     - 192.210.186.231
+  #     - <%= deploy_host %>
   #   cmd: bin/jobs
 
 # Enable SSL auto certification via Let's Encrypt and allow for multiple apps on a single web server.
@@ -95,10 +109,8 @@ asset_path: /rails/public/vite
 # Configure the image builder.
 builder:
   arch: amd64
+  remote: ssh://<%= deploy_ssh_user %>@<%= deploy_host %>
 
-  # # Build image via remote server (useful for faster amd64 builds on arm64 computers)
-  # remote: ssh://docker@docker-builder-server
-  #
   # # Pass arguments and secrets to the Docker build process
   # args:
   #   RUBY_VERSION: ruby-3.4.5
@@ -106,9 +118,8 @@ builder:
   #   - GITHUB_TOKEN
   #   - RAILS_MASTER_KEY
 
-# Use a different ssh user than root
-# ssh:
-#   user: app
+ssh:
+  user: <%= deploy_ssh_user %>
 
 # Accessory services (secrets come from .kamal/secrets).
 accessories:
@@ -116,7 +127,7 @@ accessories:
     image: postgres:16
     # Same machine as the web server; not published to the outside world —
     # the app reaches it over the kamal docker network as "werewere-db".
-    host: 192.210.186.231
+    host: <%= deploy_host %>
     env:
       clear:
         POSTGRES_USER: werewere
